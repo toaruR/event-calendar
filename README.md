@@ -10,7 +10,7 @@ ICSファイルを他のカレンダーに取り込めます。
 - 利用者が候補を承認すると、定期収集を始めます。
 - ソフトウェアのライセンスは[MIT](LICENSE)です。
 
-![地域ごとのイベントと今日の日付を表示したカレンダー](docs/images/calendar-overview.jpg)
+![地域ごとのイベントと今日の日付を表示したカレンダー](docs/assets/calendar-overview.jpg)
 
 表示例は、2026年10月のカレンダーです。
 以下の画像にある予定・会場・URLは、サンプルです。
@@ -148,7 +148,7 @@ ICSには、日時・タイトル・URLを出力します。
 画面は、確認メモに`GUIで承認`を保存します。
 再配布を許可して登録する場合は、前述のCLIを使います。
 
-![ソースの有効・無効と、候補の追加・却下を選ぶ画面](docs/images/sources-and-candidates.jpg)
+![ソースの有効・無効と、候補の追加・却下を選ぶ画面](docs/assets/sources-and-candidates.jpg)
 
 ```mermaid
 flowchart TD
@@ -181,7 +181,7 @@ flowchart TD
 
 イベント一覧は、日時・内容・会場を表示します。
 
-![イベントの日時・内容・会場を並べた一覧](docs/images/event-list.jpg)
+![イベントの日時・内容・会場を並べた一覧](docs/assets/event-list.jpg)
 
 ### 他のカレンダーへ取り込む
 
@@ -647,7 +647,7 @@ lintは、ESLint 10のflat configを使います。
 
 ### 関連資料
 
-- [設計書](docs/design-event-calendar.md)
+- [設計書](docs/spec/design-event-calendar.md)
 - [仕様書と用語集](docs/spec/specification.md)
 - [実装計画](docs/plans/plan-event-calendar.json)
 

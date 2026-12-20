@@ -1,7 +1,13 @@
+---
+type: plan
+status: draft
+owner: ai
+---
+
 # 指定地域イベントカレンダー収集・生成システム（RECS）実装計画書
 
-- **対応設計書**: `docs/design-regional-event-calendar.md` (`sha256:bb89a12b2344c757984b48bd507704a5b1513a59453caddafbaf087ad339583b`)
-- **正本 Task DAG JSON**: `docs/plans/plan-regional-event-calendar.json`
+- **対応設計書**: `docs/spec/design-regional-event-calendar.md` (`sha256:bb89a12b2344c757984b48bd507704a5b1513a59453caddafbaf087ad339583b`)
+- **正本 Task DAG JSON**: `docs/plans/2026-10-16-plan-regional-event-calendar.json`
 - **タスク総数**: 8タスク（`T001`〜`T008`、唯一無二の直列トポロジカル順序 `T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008`）
 - **総見積ラウンド数**: 15ラウンド（各タスク `estimate_rounds` 1〜2 ≤ 3、変更ファイル数 2〜4 ≤ 4）
 - **検証コマンド整合性**: 全タスクの `verify` コマンドは自タスクおよび直接 `depends_on` に宣言されたタスクのテストファイルのみを実行し（間接依存テスト参照 `indirect_verify_test_refs = 0`）、かつ SQLite `.sqlite-wal` / `.sqlite-shm` 残留ファイル 0 件を機械検証する。

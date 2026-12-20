@@ -1,3 +1,7 @@
+---
+type: spec
+---
+
 <!-- spec-doc:last-reviewed-commit=06704d8edcbc19589286322c341924123f2d524d reviewed-at=2026-10-17 -->
 
 # 仕様書
@@ -16,8 +20,8 @@
 - システムは登録したソースからイベントを定期収集する。
 - 収集したイベントは地域ごとに検索でき、ICS でも配信する。
 - 実行環境は Node v24 の型ストリップ、`node:sqlite`、`node:test`。
-- 設計の正本は `docs/design-event-calendar.md` とする。
-- `docs/design-event-calendar.orig.md` はポート変更前の設計書の写し。
+- 設計の正本は `docs/spec/design-event-calendar.md` とする。
+- ポート変更前の設計書は git の履歴にある(旧 `docs/design-event-calendar.orig.md`)。
 - 操作の詳細(全コマンド・全既定値)は `README.md` に書く。
 
 ## 2. 構成
