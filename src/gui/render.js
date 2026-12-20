@@ -136,6 +136,15 @@ export function renderEventList(events) {
   return `<table class="event-list"><thead><tr><th>日時</th><th>イベント</th><th>会場</th><th>ICS</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+// Last re-crawl verdict of a candidate (the daemon re-evaluates proposed candidates periodically).
+export function candidateEval(c) {
+  if (!c.evaluated_at) return '未評価';
+  const d = new Date(c.evaluated_at);
+  const when = Number.isNaN(d.getTime()) ? '' : ` (${d.getMonth() + 1}/${d.getDate()})`;
+  const head = `再評価: ${c.eval_item_count ?? 0}件${when}`;
+  return c.eval_ok || !c.eval_note ? head : `${head} ${c.eval_note}`;
+}
+
 // Proposed candidates: checking the box approves (adds) the source; robots-disallowed ones cannot be checked.
 export function renderCandidates(candidates) {
   const list = candidates || [];
@@ -144,7 +153,7 @@ export function renderCandidates(candidates) {
     .map((c) => {
       const off = c.robots_allowed ? '' : ' disabled';
       const note = c.robots_allowed ? '' : 'robots.txt で禁止';
-      return `<tr data-id="${esc(c.id)}"><td class="toggle"><label><input type="checkbox" class="approve" data-id="${esc(c.id)}"${off}> 追加</label></td><td>${esc(c.url)}</td><td class="state">${esc(c.kind_guess ?? '')}</td><td class="note" role="status">${esc(note)}</td><td><button type="button" class="reject" data-id="${esc(c.id)}">却下</button></td></tr>`;
+      return `<tr data-id="${esc(c.id)}"><td class="toggle"><label><input type="checkbox" class="approve" data-id="${esc(c.id)}"${off}> 追加</label></td><td>${esc(c.url)}</td><td class="state">${esc(c.kind_guess ?? '')}</td><td class="eval${c.eval_ok ? ' good' : ''}">${esc(candidateEval(c))}</td><td class="note" role="status">${esc(note)}</td><td><button type="button" class="reject" data-id="${esc(c.id)}">却下</button></td></tr>`;
     })
     .join('');
   return `<table class="health candidates"><tbody>${rows}</tbody></table>`;

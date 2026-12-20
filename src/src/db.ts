@@ -81,6 +81,14 @@ export function openDb(path: string, busyTimeoutMs: number = defaultConfig().bus
   db.exec('PRAGMA journal_mode=WAL');
   db.exec('PRAGMA foreign_keys=ON');
   db.exec(SCHEMA);
+  // candidate re-evaluation columns (added after v1; SQLite has no ADD COLUMN IF NOT EXISTS)
+  const cols = new Set((db.prepare('PRAGMA table_info(source_candidate)').all() as Array<{ name: string }>).map((c) => c.name));
+  for (const [name, type] of [
+    ['eval_at', 'TEXT'], ['eval_ok', 'INTEGER'], ['eval_item_count', 'INTEGER'], ['eval_note', 'TEXT'],
+    ['eval_runs', 'INTEGER NOT NULL DEFAULT 0'],
+  ] as const) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE source_candidate ADD COLUMN ${name} ${type}`);
+  }
   const uv = db.prepare('PRAGMA user_version').get() as Record<string, unknown>;
   if (Number(uv['user_version']) === 0) db.exec('PRAGMA user_version=1');
   return db;

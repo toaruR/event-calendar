@@ -245,6 +245,26 @@ node src/daemon.ts --port 18787 --config config.json
 再起動だけでは、直前の探索を繰り返しません。
 候補は、承認後に定期収集の対象になります。
 
+### 候補を再評価する
+
+デーモンは、未承認の候補を定期的に再巡回します。
+再巡回では、候補を試し取得します。
+取得件数と失敗理由を、候補に記録します。
+robots.txtの可否も、取り直します。
+再評価の間隔の既定値は、7日です。
+1時間ごとに、期限の来た候補を最大10件評価します。
+新しく見つかった候補は、次の確認で評価します。
+再評価は、候補を自動で承認しません。
+承認済みと却下済みの候補は、対象外です。
+
+画面の候補一覧は、前回の評価結果を表示します。
+例：`再評価: 3件 (12/20)`。
+0件の候補も、後で告知が載れば件数が増えます。
+件数を見てから、承認するかを決めてください。
+間隔は`candidate_reeval_interval_sec`で変えます。
+1回の件数は`candidate_reeval_batch`で変えます。
+`0`を指定すると、再評価しません。
+
 DuckDuckGoのボット確認が出た場合は、6時間休止します。
 システムは、ボット確認を突破しません。
 Bingは、robots.txtの制限により非対応です。
@@ -457,6 +477,7 @@ CLIは、エラーを標準出力にJSONで返します。
 | POST | `/candidates/{id}/approve` | 候補を承認 |
 | GET | `/candidates` | `region_id`・`status`で絞り込み。既定は`proposed` |
 | POST | `/candidates/{id}/reject` | 候補を却下 |
+| POST | `/candidates/{id}/evaluate` | 候補をすぐに再評価 |
 | POST | `/approvals` | 操作用の承認トークンを発行 |
 | GET | `/events` | `region_id`・`from`・`to`が必須。`q`・`source`でも絞り込み |
 | GET | `/calendar/{region_id}.ics` | ICSを取得。`from`・`to`で期間を指定 |
@@ -544,6 +565,8 @@ CLIの終了コードは、2です。
 | x_search_base | https://search.yahoo.co.jp/realtime/search |
 | discover_interval_sec | 86400 |
 | discover_limit | 10 |
+| candidate_reeval_interval_sec | 604800 |
+| candidate_reeval_batch | 10 |
 | jina_fallback | false |
 | jina_base | https://r.jina.ai/ |
 | degraded_after | 3 |

@@ -16,7 +16,7 @@ before(async () => {
 });
 after(async () => { await s.stop(); });
 
-// Design section 5.4: the 13 API routes + candidate list/reject for the GUI (method + path pattern as registered in the router)
+// Design section 5.4: the 13 API routes + candidate list/reject/evaluate for the GUI (method + path pattern as registered in the router)
 const SECTION_5_4: string[] = [
   'PUT /regions/{id}',
   'POST /regions/{id}/discover',
@@ -29,6 +29,7 @@ const SECTION_5_4: string[] = [
   'POST /candidates/{id}/approve',
   'GET /candidates',
   'POST /candidates/{id}/reject',
+  'POST /candidates/{id}/evaluate',
   'POST /approvals',
   'GET /events',
   'GET /calendar/{file}',
@@ -36,11 +37,11 @@ const SECTION_5_4: string[] = [
   'GET /holidays',
 ];
 
-test('out-of-scope: server routes == 16 (section-5.4 + candidates + holidays) routes + static (GET /, GET /gui/*), no extras', async () => {
+test('out-of-scope: server routes == 17 (section-5.4 + candidates + holidays) routes + static (GET /, GET /gui/*), no extras', async () => {
   const actual = s.h.router.routes.map((r) => `${r.method} /${r.segs.join('/')}`);
   assert.equal(new Set(actual).size, actual.length, 'no duplicate routes');
   assert.deepEqual([...actual].sort(), [...SECTION_5_4].sort());
-  assert.equal(actual.length, 16);
+  assert.equal(actual.length, 17);
 
   // static delivery is handled outside the router: exactly "/" and "/gui/*"
   assert.equal(isStaticPath('/'), true);
@@ -49,7 +50,7 @@ test('out-of-scope: server routes == 16 (section-5.4 + candidates + holidays) ro
 
   const full = [...actual, 'GET /', 'GET /gui/*'].sort();
   assert.deepEqual(full, [...SECTION_5_4, 'GET /', 'GET /gui/*'].sort());
-  assert.equal(full.length, 18);
+  assert.equal(full.length, 19);
 
   // and the static routes really are served: GET / and an existing GUI file
   const guiDir = fileURLToPath(new URL('../../gui/', import.meta.url));

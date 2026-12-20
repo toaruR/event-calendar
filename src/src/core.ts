@@ -14,6 +14,7 @@ import { createServer } from './http/server.ts';
 import type { Core, HttpCore } from './http/server.ts';
 import type { Rand } from './net/backoff.ts';
 import { discoverDue } from './service/discover.ts';
+import { reevaluateDue } from './service/candidate-eval.ts';
 import { buildSearchProvider } from './service/search-providers.ts';
 import { holidaySyncDue, syncHolidays } from './service/holidays.ts';
 
@@ -34,6 +35,8 @@ export interface CoreDeps {
   discover?: boolean;
   /** periodic holiday data refresh (config.holiday_interval_sec). Default: same as worker. */
   holidays?: boolean;
+  /** periodic re-evaluation of proposed candidates (config.candidate_reeval_interval_sec). Default: same as worker. */
+  reevaluate?: boolean;
 }
 
 export interface DispatchResult { status: number; body?: unknown; raw?: string; headers?: Record<string, string> }
@@ -95,6 +98,17 @@ export function createCore(db: DatabaseSync, config: Config = defaultConfig(), d
             } catch (e) { process.stderr.write(`warn: discover loop: ${e instanceof Error ? e.message : String(e)}
 `); }
             await clock.sleep(Math.min(config.discover_interval_sec, 3600) * 1000);
+          }
+        })();
+      }
+      if ((deps.reevaluate ?? (deps.worker !== false && deps.autoRun !== false)) && config.candidate_reeval_interval_sec > 0) {
+        // checks hourly; source_candidate.eval_at decides which candidates are due
+        void (async () => {
+          while (!discoverStopped) {
+            try { await reevaluateDue(db, sourceDeps); } catch (e) {
+              process.stderr.write(`warn: candidate reevaluate loop: ${e instanceof Error ? e.message : String(e)}\n`);
+            }
+            await clock.sleep(Math.min(config.candidate_reeval_interval_sec, 3600) * 1000);
           }
         })();
       }

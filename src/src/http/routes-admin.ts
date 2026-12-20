@@ -2,6 +2,7 @@ import { upsertRegion } from '../service/regions.ts';
 import { approveCandidate } from '../service/sources.ts';
 import { issueApproval } from '../service/approvals.ts';
 import { discoverSources, listCandidates, rejectCandidate } from '../service/discover.ts';
+import { evaluateCandidate } from '../service/candidate-eval.ts';
 import { validateInput } from '../validate.ts';
 import type { Router } from './server.ts';
 
@@ -27,6 +28,8 @@ export function registerAdminRoutes(r: Router): void {
     const status = query.get('status');
     return { body: listCandidates(core.db, { ...(region !== null ? { region_id: region } : {}), ...(status !== null ? { status } : {}) }) };
   });
+
+  r.add('POST', '/candidates/{id}/evaluate', async ({ core, params }) => ({ body: await evaluateCandidate(core.db, params['id']!, core.deps) }));
 
   r.add('POST', '/candidates/{id}/reject', ({ core, params }) => ({ body: rejectCandidate(core.db, params['id']!) }));
 

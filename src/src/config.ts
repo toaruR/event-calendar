@@ -48,6 +48,10 @@ export interface Config {
   /** periodic discover per region (seconds); 0 = never */
   discover_interval_sec: number;
   discover_limit: number;
+  /** periodic re-crawl + dry-run re-evaluation of proposed candidates (seconds); 0 = never */
+  candidate_reeval_interval_sec: number;
+  /** max candidates re-evaluated per hourly check */
+  candidate_reeval_batch: number;
   /** retry html/jsonld pages that failed (network/5xx) or yielded 0 items via jina_base + url */
   jina_fallback: boolean;
   jina_base: string;
@@ -109,6 +113,8 @@ export function defaultConfig(): Config {
     x_search_base: 'https://search.yahoo.co.jp/realtime/search',
     discover_interval_sec: 86400,
     discover_limit: 10,
+    candidate_reeval_interval_sec: 604800,
+    candidate_reeval_batch: 10,
     jina_fallback: false,
     jina_base: 'https://r.jina.ai/',
     geocoder: 'none',

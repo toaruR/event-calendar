@@ -94,7 +94,11 @@ export async function discoverSources(
   return { candidates: out };
 }
 
-export interface CandidateRow extends CandidateDto { region_id: string; found_at: string | null }
+export interface CandidateRow extends CandidateDto {
+  region_id: string; found_at: string | null;
+  /** last periodic/manual re-evaluation (dry run); null = not evaluated yet */
+  evaluated_at: string | null; eval_ok: boolean | null; eval_item_count: number | null; eval_note: string | null; eval_runs: number;
+}
 
 /** candidate list (GUI): optional region_id, status (default 'proposed'); newest first. */
 export function listCandidates(db: DatabaseSync, filter: { region_id?: string; status?: string } = {}): { candidates: CandidateRow[] } {
@@ -104,11 +108,16 @@ export function listCandidates(db: DatabaseSync, filter: { region_id?: string; s
   const args: string[] = [status];
   if (filter.region_id !== undefined) { where.push('region_id = ?'); args.push(filter.region_id); }
   const rows = db.prepare(`SELECT * FROM source_candidate WHERE ${where.join(' AND ')} ORDER BY found_at DESC, id DESC`).all(...args) as
-    Array<{ id: string; region_id: string; url: string; kind_guess: string | null; robots_allowed: number | null; status: CandidateDto['status']; found_at: string | null }>;
+    Array<{
+      id: string; region_id: string; url: string; kind_guess: string | null; robots_allowed: number | null; status: CandidateDto['status'];
+      found_at: string | null; eval_at: string | null; eval_ok: number | null; eval_item_count: number | null; eval_note: string | null; eval_runs: number;
+    }>;
   return {
     candidates: rows.map((r) => ({
       id: r.id, region_id: r.region_id, url: r.url, kind_guess: r.kind_guess ?? 'html',
       robots_allowed: r.robots_allowed === 1, status: r.status, found_at: r.found_at,
+      evaluated_at: r.eval_at, eval_ok: r.eval_ok === null ? null : r.eval_ok === 1, eval_item_count: r.eval_item_count,
+      eval_note: r.eval_note, eval_runs: r.eval_runs,
     })),
   };
 }

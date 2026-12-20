@@ -14,6 +14,7 @@ test('config defaults match design section 4 exactly', () => {
     listen: '127.0.0.1:18787', busy_timeout: 5000, search_provider: 'none',
     search_providers: [], brave_api_key: '', x_search: false,
     x_search_base: 'https://search.yahoo.co.jp/realtime/search', discover_interval_sec: 86400, discover_limit: 10,
+    candidate_reeval_interval_sec: 604800, candidate_reeval_batch: 10,
     jina_fallback: false, jina_base: 'https://r.jina.ai/', geocoder: 'none',
     redact_contact: true, ssrf_allowlist: [], contact_url: 'http://127.0.0.1:18787/about',
     host_rate: { requests: 1, per_sec: 5 },

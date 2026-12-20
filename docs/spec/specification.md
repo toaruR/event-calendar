@@ -54,6 +54,7 @@
 | `contact_url` | `http://127.0.0.1:18787/about` | User-Agent に書く連絡先 |
 | `week_start` | `sunday` | GUI カレンダーの週の開始曜日。`monday` で月曜始まり |
 | `holiday_url` | `https://holidays-jp.github.io/api/v1/date.json` | 日本の祝日データの取得先(`{"YYYY-MM-DD":"名称"}` 形式の JSON) |
+| `candidate_reeval_interval_sec` | 604800 | 未承認候補の再評価間隔(秒)。0 で再評価しない |
 | `holiday_interval_sec` | 604800 | 祝日データの自動更新間隔(秒)。0 で更新しない |
 | `ssrf_allowlist` | `[]` | プライベートアドレスへの取得を許すホスト |
 | `search_provider` | `none` | ソース自動探索の検索手段。`none` では探索不可 |
@@ -192,6 +193,10 @@ stateDiagram-v2
 - ポートを指定しなければ設定 `listen` のポートを使う。`--port 0` は空きポートを使う。
 - SIGINT / SIGTERM で停止する。
 - Windows では `--stdin-shutdown` を付けると、stdin の `shutdown` 行または EOF で停止する。
+- 未承認(`proposed`)の候補は 1 時間ごとに期限を確認し、未評価または前回評価から `candidate_reeval_interval_sec`(604800)経過したものを古い順に最大 `candidate_reeval_batch`(10)件再評価する。
+  - 再評価は候補の試し取得(dry run)で、`source_candidate` の `eval_at` / `eval_ok` / `eval_item_count` / `eval_note` / `eval_runs` と `robots_allowed` だけを更新する。
+  - 候補を自動承認しない。承認済み・却下済みは対象外。`POST /candidates/{id}/evaluate` で即時に再評価できる。
+  - 列は `openDb` が既存 DB に `ALTER TABLE` で足す。
 - 祝日データは 1 時間ごとに期限を確認し、前回成功から `holiday_interval_sec` 経過していれば `holiday_url` を取り直す。
   - robots.txt・レート制限・SSRF 検査・ETag 条件付き取得はソース取得と同じ。
   - 成功時は `holiday` テーブルを丸ごと置き換える。失敗時は前回データを残し、次の確認で再試行する。
