@@ -625,7 +625,7 @@ lintは、ESLint 10のflat configを使います。
 ### 関連資料
 
 - [設計書](docs/design-event-calendar.md)
-- [仕様書と用語集](docs/specification.md)
+- [仕様書と用語集](docs/spec/specification.md)
 - [実装計画](docs/plans/plan-event-calendar.json)
 
 ## 対応範囲
