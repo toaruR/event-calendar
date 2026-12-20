@@ -123,6 +123,27 @@ export function icsFileName(region, year, month) {
   return `${region}-${year}-${String(month).padStart(2, '0')}.ics`;
 }
 
+// '/calendar/r1.ics?x' -> '/calendar/r1.ics/open?x' (POST: daemon opens it with the default app).
+export function icsOpenPath(href) {
+  const i = href.indexOf('?');
+  return i < 0 ? `${href}/open` : `${href.slice(0, i)}/open${href.slice(i)}`;
+}
+
+// Per-event ICS links: open in the default calendar app; on failure fall back to the normal download.
+export function bindIcsOpen(container, fetchFn, token) {
+  container.addEventListener('click', async (ev) => {
+    const a = ev.target.closest?.('a.ics');
+    if (!a || a.dataset.fallback === '1') return;
+    ev.preventDefault();
+    let ok = false;
+    try { ok = !(await api(fetchFn, token, 'POST', icsOpenPath(a.getAttribute('href')))).error; } catch { /* fall back */ }
+    if (ok) return;
+    a.dataset.fallback = '1';
+    a.click();
+    delete a.dataset.fallback;
+  });
+}
+
 export const GOOGLE_IMPORT_URL = 'https://calendar.google.com/calendar/r/settings/export';
 
 export function regionsOf(sources) {
@@ -222,6 +243,8 @@ if (typeof document !== 'undefined') {
     reload();
   });
   bindCandidateActions(root, fetchFn, token, reload);
+  bindIcsOpen(root.events, fetchFn, token);
+  if (root.list) bindIcsOpen(root.list, fetchFn, token);
   root.region.addEventListener('change', () => {
     view = { ...view, region: root.region.value };
     reload();

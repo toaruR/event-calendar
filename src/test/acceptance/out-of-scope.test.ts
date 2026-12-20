@@ -33,15 +33,16 @@ const SECTION_5_4: string[] = [
   'POST /approvals',
   'GET /events',
   'GET /calendar/{file}',
+  'POST /calendar/{file}/open',
   'GET /health',
   'GET /holidays',
 ];
 
-test('out-of-scope: server routes == 17 (section-5.4 + candidates + holidays) routes + static (GET /, GET /gui/*), no extras', async () => {
+test('out-of-scope: server routes == 18 (section-5.4 + candidates + holidays + ics open) routes + static (GET /, GET /gui/*), no extras', async () => {
   const actual = s.h.router.routes.map((r) => `${r.method} /${r.segs.join('/')}`);
   assert.equal(new Set(actual).size, actual.length, 'no duplicate routes');
   assert.deepEqual([...actual].sort(), [...SECTION_5_4].sort());
-  assert.equal(actual.length, 17);
+  assert.equal(actual.length, 18);
 
   // static delivery is handled outside the router: exactly "/" and "/gui/*"
   assert.equal(isStaticPath('/'), true);
@@ -50,7 +51,7 @@ test('out-of-scope: server routes == 17 (section-5.4 + candidates + holidays) ro
 
   const full = [...actual, 'GET /', 'GET /gui/*'].sort();
   assert.deepEqual(full, [...SECTION_5_4, 'GET /', 'GET /gui/*'].sort());
-  assert.equal(full.length, 19);
+  assert.equal(full.length, 20);
 
   // and the static routes really are served: GET / and an existing GUI file
   const guiDir = fileURLToPath(new URL('../../gui/', import.meta.url));

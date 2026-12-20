@@ -16,6 +16,8 @@ export interface Core {
   deps: SourceDeps;
   /** injected search provider for discover; default 'none' */
   searchProvider?: 'none' | SearchProvider;
+  /** opens a local file with the OS default app (injected in tests); default openWithDefaultApp */
+  openFile?: (path: string) => void;
 }
 
 export interface RouteCtx {

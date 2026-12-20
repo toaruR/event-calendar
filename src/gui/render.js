@@ -46,7 +46,7 @@ export function eventIcsUrl(e) {
 
 function icsLink(e) {
   const u = eventIcsUrl(e);
-  return u ? ` <a class="ics" href="${esc(u)}" download="${esc(`${e.id}.ics`)}" title="このイベントをICSでダウンロード">ICS</a>` : '';
+  return u ? ` <a class="ics" href="${esc(u)}" download="${esc(`${e.id}.ics`)}" title="このイベントをカレンダーアプリで開く">ICS</a>` : '';
 }
 
 function eventsOn(events, date) {
