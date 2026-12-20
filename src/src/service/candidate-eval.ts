@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors.ts';
 import { dryRun } from './dry-run.ts';
 import type { DryRunRegion } from './dry-run.ts';
-import { cfgOf, nowOf } from './sources.ts';
+import { approveCandidate, cfgOf, nowOf } from './sources.ts';
 import type { SourceDeps } from './sources.ts';
 
 export interface CandidateEval {
@@ -14,7 +14,12 @@ export interface CandidateEval {
   /** first warnings, or the fetch error; null when clean */
   note: string | null;
   evaluated_at: string;
+  /** set by reevaluateDue when the candidate met the auto-approve bar and was promoted to this source */
+  auto_approved_source_id?: string;
 }
+
+/** Terms note recorded on sources promoted by the periodic re-evaluation. */
+export const AUTO_APPROVE_NOTE = '再評価で自動承認';
 
 const NOTE_MAX = 300;
 
@@ -58,6 +63,8 @@ export async function evaluateCandidate(db: DatabaseSync, candidateId: string, d
 /**
  * Periodic re-evaluation: proposed candidates never evaluated, or last evaluated candidate_reeval_interval_sec ago,
  * oldest first, at most candidate_reeval_batch per call. Errors are per candidate. Approved/rejected are left alone.
+ * With candidate_auto_approve, a candidate whose dry run is allowed by robots.txt and yields at least
+ * candidate_auto_approve_min_items items is approved like the GUI does (no redistribution).
  */
 export async function reevaluateDue(db: DatabaseSync, deps: SourceDeps): Promise<CandidateEval[]> {
   const cfg = cfgOf(deps);
@@ -70,7 +77,20 @@ export async function reevaluateDue(db: DatabaseSync, deps: SourceDeps): Promise
   ).all(cutoff, Math.trunc(cfg.candidate_reeval_batch)) as Array<{ id: string }>;
   const out: CandidateEval[] = [];
   for (const { id } of due) {
-    try { out.push(await evaluateCandidate(db, id, deps)); } catch { /* status changed meanwhile: skip */ }
+    let r: CandidateEval;
+    try { r = await evaluateCandidate(db, id, deps); } catch { continue; /* status changed meanwhile: skip */ }
+    if (cfg.candidate_auto_approve && r.ok && r.robots_allowed && r.item_count >= cfg.candidate_auto_approve_min_items) {
+      try {
+        const a = await approveCandidate(db, id, { terms_note: AUTO_APPROVE_NOTE, allow_redistribute: false }, deps);
+        r.auto_approved_source_id = a.source.id;
+      } catch (e) {
+        // e.g. the page changed between the two fetches: stays proposed, retried at the next re-evaluation
+        const note = `auto approve failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, NOTE_MAX);
+        db.prepare('UPDATE source_candidate SET eval_note = ? WHERE id = ?').run(note, id);
+        r.note = note;
+      }
+    }
+    out.push(r);
   }
   return out;
 }

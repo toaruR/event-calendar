@@ -44,7 +44,7 @@ function setup(over: Partial<Config> = {}) {
   const db = openDb(':memory:');
   upsertRegion(db, 'r1', { name: '世田谷', tz: 'Asia/Tokyo', keywords: ['世田谷'] });
   const clock = new AutoClock();
-  const config: Config = { ...defaultConfig(), ssrf_allowlist: ['127.0.0.1'], ...over };
+  const config: Config = { ...defaultConfig(), ssrf_allowlist: ['127.0.0.1'], candidate_auto_approve: false, ...over };
   const net: FetchStageDeps = {
     clock, rand: () => 0.5, limiter: new RateLimiter(config.host_rate, clock), robotsCache: new RobotsCache(),
     config: { ssrf_allowlist: ['127.0.0.1'] },
@@ -115,6 +115,30 @@ test('robots.txt changes are picked up on re-evaluation', async () => {
     assert.equal(r.robots_allowed, false);
     assert.equal(listCandidates(db).candidates[0]!.robots_allowed, false);
   } finally { robots = 'User-agent: *\nAllow: /'; }
+});
+
+test('auto approve: a candidate with enough items becomes an enabled source; too few items stays proposed', async () => {
+  const { db, deps, addCandidate } = setup({ candidate_auto_approve: true, candidate_auto_approve_min_items: 3 });
+  const good = addCandidate('/ok');
+  const r = await reevaluateDue(db, deps);
+  assert.equal(r.length, 1);
+  assert.ok(r[0]!.item_count >= 3, `items: ${r[0]!.item_count}`);
+  const sid = r[0]!.auto_approved_source_id;
+  assert.ok(sid);
+  const src = db.prepare('SELECT enabled,state,allow_redistribute,terms_note,url FROM source WHERE id = ?').get(sid!)!;
+  assert.equal(src['enabled'], 1);
+  assert.equal(src['state'], 'active');
+  assert.equal(src['allow_redistribute'], 0);
+  assert.equal(src['terms_note'], '再評価で自動承認');
+  assert.equal(listCandidates(db, { status: 'approved' }).candidates[0]!.id, good);
+
+  const { db: db2, deps: deps2, addCandidate: add2 } = setup({ candidate_auto_approve: true, candidate_auto_approve_min_items: 99 });
+  add2('/ok');
+  const r2 = await reevaluateDue(db2, deps2);
+  assert.equal(r2[0]!.ok, true);
+  assert.equal(r2[0]!.auto_approved_source_id, undefined);
+  assert.equal(listCandidates(db2).candidates.length, 1);
+  assert.equal(db2.prepare('SELECT COUNT(*) n FROM source').get()!['n'], 0);
 });
 
 test('interval 0 disables re-evaluation', async () => {

@@ -52,6 +52,9 @@ export interface Config {
   candidate_reeval_interval_sec: number;
   /** max candidates re-evaluated per hourly check */
   candidate_reeval_batch: number;
+  /** approve a re-evaluated candidate automatically when it yields >= candidate_auto_approve_min_items items */
+  candidate_auto_approve: boolean;
+  candidate_auto_approve_min_items: number;
   /** retry html/jsonld pages that failed (network/5xx) or yielded 0 items via jina_base + url */
   jina_fallback: boolean;
   jina_base: string;
@@ -115,6 +118,8 @@ export function defaultConfig(): Config {
     discover_limit: 10,
     candidate_reeval_interval_sec: 604800,
     candidate_reeval_batch: 10,
+    candidate_auto_approve: true,
+    candidate_auto_approve_min_items: 3,
     jina_fallback: false,
     jina_base: 'https://r.jina.ai/',
     geocoder: 'none',

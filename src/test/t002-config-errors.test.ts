@@ -15,6 +15,7 @@ test('config defaults match design section 4 exactly', () => {
     search_providers: [], brave_api_key: '', x_search: false,
     x_search_base: 'https://search.yahoo.co.jp/realtime/search', discover_interval_sec: 86400, discover_limit: 10,
     candidate_reeval_interval_sec: 604800, candidate_reeval_batch: 10,
+    candidate_auto_approve: true, candidate_auto_approve_min_items: 3,
     jina_fallback: false, jina_base: 'https://r.jina.ai/', geocoder: 'none',
     redact_contact: true, ssrf_allowlist: [], contact_url: 'http://127.0.0.1:18787/about',
     host_rate: { requests: 1, per_sec: 5 },

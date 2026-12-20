@@ -254,13 +254,21 @@ robots.txtの可否も、取り直します。
 再評価の間隔の既定値は、7日です。
 1時間ごとに、期限の来た候補を最大10件評価します。
 新しく見つかった候補は、次の確認で評価します。
-再評価は、候補を自動で承認しません。
 承認済みと却下済みの候補は、対象外です。
+
+取得件数が3件以上の候補は、自動で承認します。
+robots.txtで禁止された候補は、承認しません。
+承認した候補は、有効なソースとして定期収集を始めます。
+画面から承認した場合と同じく、再配布は許可しません。
+確認メモには、`再評価で自動承認`を保存します。
+不要なソースは、「ソース状態」で無効にします。
+自動承認を止めるには、`candidate_auto_approve`に`false`を指定します。
+件数の基準は、`candidate_auto_approve_min_items`で変えます。
 
 画面の候補一覧は、前回の評価結果を表示します。
 例：`再評価: 3件 (12/20)`。
 0件の候補も、後で告知が載れば件数が増えます。
-件数を見てから、承認するかを決めてください。
+基準に届いた時点で、自動で承認します。
 間隔は`candidate_reeval_interval_sec`で変えます。
 1回の件数は`candidate_reeval_batch`で変えます。
 `0`を指定すると、再評価しません。
@@ -567,6 +575,8 @@ CLIの終了コードは、2です。
 | discover_limit | 10 |
 | candidate_reeval_interval_sec | 604800 |
 | candidate_reeval_batch | 10 |
+| candidate_auto_approve | true |
+| candidate_auto_approve_min_items | 3 |
 | jina_fallback | false |
 | jina_base | https://r.jina.ai/ |
 | degraded_after | 3 |
