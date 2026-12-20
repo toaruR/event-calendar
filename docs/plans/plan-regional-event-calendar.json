@@ -1,0 +1,450 @@
+{
+  "plan_version": 1,
+  "summary": "指定地域イベントカレンダー収集・生成システム（RECS）の実装計画（全8タスク: T001〜T008、総見積15ラウンド、各タスク変更ファイル数2〜4以下）。【1. 全節カバレッジと実装要否判断（design_coverage / no_scope_creep）】上流設計書（docs/design-regional-event-calendar.md）の全26見出し（# 表題および §1〜§9 の全節・全小節・全項）を T001〜T008 の design_refs で100%網羅し、RecsEngine の公開APIは §3.1 の7メソッド（upsertSource, removeSource, listSources, collectDueSources, collectSourceById, queryEvents, startGuiServer）のみに厳格限定する（設計外の公開 start/stop メソッド等は一切追加しない）。各節の対応：表題・§1（T001,T006,T008）、§2（T001,T002）、§3・§3.1・§3.2・(1)〜(5)（T001,T002,T004,T005,T006,T007,T008：sourceId ^src_[a-z0-9]{12}$ と eventId ^evt_[a-f0-9]{24}$ の決定論的生成規則および GET /api/events クエリ引数変換を含む）、§3.3（T007,T008）、§4・§4.1・§4.2（T003,T006）、§4.3・§4.4（T004：normalizedTitle の NFKC・小文字化・空白正規化・記号除去規則と Step 4 同値境界 startAtMs === e_max.startAtMs 拒否を含む）、§4.5（T001,T003,T004,T006）、§5・§5.1・§5.2（T003：追加機能実装不要の検算仕様であり単体テストオラクルとして完全実装）、§5.3（T004：単体テストオラクルとして実装）、§6（T002〜T005；うち FM-09 CAPTCHA/難読化SPA突破機構は設計書通り「防衛限界につき実装不要」とし E_PARSE_FAILED 5回連続時の SUSPENDED 隔離のみ実装）、§7（T002,T004,T005,T008：トレードオフ判断は追加機能実装不要の設計根拠節であり拒否/記録の境界挙動をテストで検証）、§8（T002〜T006,T008 で AT-01〜AT-09 を完全実装）、§9（範囲外事項：MCPサーバ機能・コンテナ配布・CI/CD・TLS/リバースプロキシ・CAPTCHA突破はすべて「実装不要（スコープ外）」と明示判断し T008 で未混入を検証）。【2. リスク前倒し順序の根拠（risk_and_order）】T001（定数・型・JSON Schema・SQLite WAL 基盤）の直後に、アーキテクチャやDBスキーマの手戻りリスクが最も高い外部通信・状態遷移・DB索引アルゴリズムの3タスクを最前倒し配置した：(1) T002 で登録時＋HTTP接続直前の2段階DNS解決SSRF防御（ssrfGuard）と5MiBストリーム切断・10秒タイムアウトを検証し、(2) T003 で2窓スライディングウィンドウ・レート制限（式2a/式2bの retryAfterMs 往復一致）と指数バックオフ状態機械（式1c）を検証し、(3) T004 で SQLite B-Tree 索引上の Bigram Dice 重複排除（閾値0.85）と保持上限10,000件の4段階排他退避ポリシー（Step 1〜4）を検証する。一方、T005（厳格日時パーサ・4形式抽出器・RFC 5545 ICS生成、FM-08）はネットワークI/OやSQLiteトランザクションを持たない純粋・ステートレスなインメモリ文字列変換であり、T004 の正規化/Fingerprint 関数を入力として利用するため、T002〜T004 の基盤確定直後の第5番目に配置するのが最も手戻りコストが小さい。続いて RecsEngine 統合（T006）、薄いアダプタである CLI（T007）と専用Web GUI（T008）を順次構築する。【3. 部分完了時の安全性・ロールバック方針（rollback_and_partial）】全テストは os.tmpdir() 配下の一時ディレクトリ（mkdtempSync）を使用し afterEach/after フックで SQLite 接続クローズと .sqlite / .sqlite-wal / .sqlite-shm ファイルを完全削除する。各タスク完了時点でビルド可能・テスト green かつ残留 WAL/SHM ファイル0件を verify コマンドで機械検証する。途中中断時は実行中プロセスの停止、./data/recs.sqlite*（.sqlite, .sqlite-wal, .sqlite-shm）の削除、および当該タスクの changes（最大4ファイル）の git checkout / rm のみで直前タスクの green 状態へ即座に無損失ロールバックできる。",
+  "assumptions": [
+    "実行環境は Node.js v24.x 標準機能（node:sqlite の DatabaseSync、node:test、node:http、node:dns/promises、TypeScript ネイティブ実行）を使用し、外部バイナリやヘッドレスブラウザに依存しない。",
+    "設計書 §9（範囲外事項: Out of Scope）に記載された Model Context Protocol (MCP) サーバ機能、コンテナ配布、CI/CD、TLS/リバースプロキシ、CAPTCHA突破・認証スクレイピングは「実装不要」と判断し、一切実装しない。",
+    "設計書 §6 の FM-09（CAPTCHAや難読化SPA専用サイト）は防衛限界として突破機構を「実装不要」とし、E_PARSE_FAILED 5回連続時の SUSPENDED 状態遷移のみで対処する。",
+    "設計書 §5（§5.1〜§5.3）の検算トレースおよび §7 のトレードオフ規定は追加コンポーネントの実装を要しない仕様根拠節であるが、すべての具体値を単体テストおよび受け入れテスト（AT-01〜AT-09）の厳密なアサーションとして実装する。",
+    "各タスク T001〜T008 は変更ファイル数2〜4個（すべて4以下）・estimate_rounds 1〜2（すべて3以下）に分割され、Kahn法トポロジカルソートで常にキュー長1となる唯一無二の実行順（T001→T002→T003→T004→T005→T006→T007→T008）を持ち、verify コマンドは間接依存テストファイルを一切参照しない（indirect_verify_test_refs = 0）。",
+    "全テストは fs.mkdtempSync による隔離一時ディレクトリ上で実行し afterEach/after で db.close() と .sqlite / .sqlite-wal / .sqlite-shm の削除を強制する。中断時のロールバックは対象タスクの changes ファイル破棄と ./data/recs.sqlite*（.sqlite, .sqlite-wal, .sqlite-shm）の削除のみで完結する。"
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "title": "規範定数・コア型定義・JSON Schema検証器・SQLite WAL永続化基盤の構築",
+      "intent": "【Round 1: 定数・型・スキーマ検証】設計書 §2 の全22規範定数（Single Source of Truth）、§3.1 の全公開TypeScript型（RecsEngine 7メソッド・RecsErrorCode 10種・sourceId/eventId 形式規則）、および §3.2 の5操作（source_upsert, source_delete, source_list, source_collect, calendar_query）の共通JSON Schemaバリデータを src/types.ts に実装する。【Round 2: SQLite WAL 基盤と単体検証】§4.5 のB-Treeインデックスを備えた SQLite WAL データベース初期化・クリーンアップ層（busyTimeoutMs=5000）を src/db.ts に実装し、完了時点でビルド可能・テスト green かつ残留 .sqlite-wal/.sqlite-shm 0件を保証する。",
+      "design_refs": [
+        "指定地域イベントカレンダー収集・生成システム 設計仕様書",
+        "§1 課題背景と目的",
+        "§2 規範定数・既定値一覧（Single Source of Truth）",
+        "§3 外部インタフェース・データスキーマ完全定義",
+        "§3.1 コアTypeScript型定義と公開APIシグネチャ",
+        "§3.2 JSON Schema（CLI・専用GUI HTTP API共通バリデーション）",
+        "(1) `source_upsert`",
+        "(2) `source_delete`",
+        "(3) `source_list`",
+        "(4) `source_collect`",
+        "(5) `calendar_query`",
+        "§4.5 データ構造と最悪計算量（Complexity Trace）"
+      ],
+      "depends_on": [],
+      "changes": [
+        {
+          "path": "package.json",
+          "kind": "add",
+          "note": "パッケージ定義、bin (recs -> ./src/cli.ts) エントリ、および node --test スクリプトの定義"
+        },
+        {
+          "path": "src/types.ts",
+          "kind": "add",
+          "note": "§2 DEFAULT_RECS_OPTIONS 全22定数、§3.1 全公開型・RecsErrorCode・RecsError、sourceId 生成器（^src_[a-z0-9]{12}$: 未指定時は SHA-256/乱数 base36 12文字）、および §3.2 (1)〜(5) の JSON Schema 定数と共通検証関数（validateSourceUpsert 等 5関数）"
+        },
+        {
+          "path": "src/db.ts",
+          "kind": "add",
+          "note": "node:sqlite DatabaseSync を用いた PRAGMA journal_mode=WAL・PRAGMA busy_timeout=5000 設定、sources/events テーブル作成、§4.5 の B-Tree インデックス（idx_sources_status_next, idx_events_fingerprint, idx_events_region_start, idx_events_end, idx_events_start）作成、および安全な closeDatabase ヘルパ"
+        },
+        {
+          "path": "test/t001-foundation.test.ts",
+          "kind": "add",
+          "note": "§2 全22定数値、§3.2 全5スキーマ境界値（AT-03のpollIntervalSec 299/300/604800/604801含む）、sourceId 形式（^src_[a-z0-9]{12}$）、§4.5 SQLite WAL・インデックス存在確認、および mkdtempSync 一時DBの close/削除クリーンアップテスト"
+        }
+      ],
+      "acceptance": [
+        "DEFAULT_RECS_OPTIONS が設計書 §2 の全22項目（dbPath='./data/recs.sqlite', busyTimeoutMs=5000, defaultRegion='tokyo-chiyoda', defaultTimezone='Asia/Tokyo', schedulerTickMs=60000, defaultPollIntervalSec=3600, minPollIntervalSec=300, maxPollIntervalSec=604800, maxSources=200, maxEventsCapacity=10000, defaultQueryLimit=100, maxQueryLimit=500, fetchTimeoutMs=10000, maxResponseBytes=5242880, rateLimitWindowMs=60000, rateLimitMaxPerHost=6, backoffBaseSec=60, backoffMaxSec=21600, circuitBreakerThreshold=5, dedupTitleSimilarityThreshold=0.85, guiBindHost='127.0.0.1', guiPort=18420）と完全一致すること。",
+        "§3.2 の5つのバリデータ（validateSourceUpsert, validateSourceDelete, validateSourceList, validateSourceCollect, validateCalendarQuery）が additionalProperties: false、必須キー、型、パターン（sourceId: ^src_[a-z0-9]{12}$、region: ^[a-z0-9-]{1,64}$）、pollIntervalSec 境界（AT-03: 299と604801で E_INVALID_INPUT、300と604800で成功）、fromMs > toMs や limit 範囲外（0または501で E_INVALID_INPUT）、非 http(s):// URL（E_INVALID_URL）を正確に判定すること。",
+        "SQLite 初期化時に PRAGMA journal_mode が 'wal'、PRAGMA busy_timeout が 5000 を返し、sqlite_master に idx_sources_status_next, idx_events_fingerprint, idx_events_region_start, idx_events_end, idx_events_start の全5インデックスが存在すること。",
+        "テストは fs.mkdtempSync 一時ディレクトリを使用し afterEach/after で DB クローズと .sqlite / .sqlite-wal / .sqlite-shm 削除を実行して exit code 0 で通過すること。中断時は T001 の4ファイルと ./data/recs.sqlite* を削除するだけで初期状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts",
+          "expect_exit_code": 0,
+          "note": "定数・型・JSON Schema境界（AT-03含む）・SQLite WAL/インデックスの単体検証"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "テスト実行後に未クローズの .sqlite-wal / .sqlite-shm ファイルがワークスペースに残留していないことの機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T002",
+      "title": "2段階SSRF防御（ssrfGuard）とストリーム上限・タイムアウト付きHTTPフェッチャの実装",
+      "intent": "【高リスク前倒し第1弾 / Round 1: ssrfGuard】外部ネットワーク境界およびセキュリティ上の最大リスクである FM-01（不正スキーム・内部IP・DNS Rebinding による SSRF）を防ぐため、登録時（upsertSource）とHTTP接続直前（collect）の2段階でDNS解決IPを検証する ssrfGuard を実装する。【Round 2: ストリームHTTPフェッチャと境界検証】FM-04（応答遅延・5MiB超巨大レスポンスによるワーカー枯渇・OOM）を防ぐため、fetchTimeoutMs=10000・maxResponseBytes=5242880 を強制するストリームHTTPフェッチャを構築し、AT-02・AT-05 の全境界ケースが green となることを保証する。",
+      "design_refs": [
+        "§2 規範定数・既定値一覧（Single Source of Truth）",
+        "(1) `source_upsert`",
+        "(4) `source_collect`",
+        "§6 失敗モードと対応機構（1対1マッピング）",
+        "§7 防御機構のトレードオフと正当ケースへの影響（Defense Tradeoffs）",
+        "§8 テスト（受け入れテストシナリオ）"
+      ],
+      "depends_on": [
+        "T001"
+      ],
+      "changes": [
+        {
+          "path": "src/ssrf-guard.ts",
+          "kind": "add",
+          "note": "URLスキーム検証（http/https以外は E_INVALID_URL）および IPv4/IPv6 ループバック・プライベート・リンクローカル帯（127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 0.0.0.0/8, ::1, fc00::/7, fe80::/10, ::ffff:0:0/96 IPv4射影アドレス）遮断とカスタムDNSリゾルバ注入対応の2段階検証関数"
+        },
+        {
+          "path": "src/fetcher.ts",
+          "kind": "add",
+          "note": "HTTP接続直前の ssrfGuard 再実行・解決済み公開IP固定接続・ETag/If-Modified-Since 条件付きGET・fetchTimeoutMs(10000ms) アボート（E_FETCH_TIMEOUT）・maxResponseBytes(5242880B) ストリーム即時切断（E_RESPONSE_TOO_LARGE）を備えたHTTPフェッチャ"
+        },
+        {
+          "path": "test/t002-ssrf-fetcher.test.ts",
+          "kind": "add",
+          "note": "FM-01/AT-02（127.0.0.1拒否、192.168.1.1拒否、登録時公開IP 93.184.216.34→収集時 169.254.169.254 のDNS Rebinding遮断）および FM-04/AT-05（タイムアウト E_FETCH_TIMEOUT、5242881 bytes 即時切断 E_RESPONSE_TOO_LARGE、5242880 bytes 成功、HTTP 304 Not Modified）の検証テスト"
+        }
+      ],
+      "acceptance": [
+        "ssrfGuard が ftp://example.com や file:///etc/passwd 等の非 http(s) URL に対して E_INVALID_URL を投げ、127.0.0.1, 10.0.0.1, 172.16.0.1, 172.31.255.254, 192.168.1.1, 169.254.169.254, ::1, fc00::1, fe80::1, ::ffff:127.0.0.1 のリテラルおよびDNS解決結果に対して E_SSRF_BLOCKED を投げること（FM-01, §7-1）。",
+        "AT-02 のシナリオ通り、1回目（登録時）は公開IP '93.184.216.34' を返し2回目（収集接続直前）は '169.254.169.254' を返すモックDNSリゾルバを注入した際、1回目は通過し2回目はHTTPリクエスト送信前に E_SSRF_BLOCKED で遮断されること。",
+        "AT-05 のシナリオ通り、fetchTimeoutMs を超過する遅延モックに対して E_FETCH_TIMEOUT が送出され、5,242,881 bytes を返すストリームモックに対して受信途中 5,242,880 bytes 超過時点でソケットが破棄され E_RESPONSE_TOO_LARGE が送出される一方、5,242,880 bytes ちょうどは status 200 で完走すること（FM-04, §7-4）。",
+        "タスク完了時点で t001・t002 のテストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T002 の3ファイルを削除するだけで T001 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts test/t002-ssrf-fetcher.test.ts",
+          "expect_exit_code": 0,
+          "note": "T002 と直接依存 T001 の単体検証（SSRF 2段階DNS検証 AT-02・ストリーム上限 AT-05）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T003",
+      "title": "ドメイン別2窓スライディングウィンドウ・レート制限（数式2）とSource状態機械（数式1）の実装",
+      "intent": "【高リスク前倒し第2弾 / Round 1: 2窓レート制限器】時刻・浮動小数点・天井関数の境界不整合リスクが高い §4.2 のホスト別2窓スライディングウィンドウ・レート制限（数式2・式2a/式2b）を実装する。【Round 2: Source状態機械と検算往復テスト】§4.1 のSource状態機械・指数バックオフ・サーキットブレーカ・動的周期再計算（数式1・式1c）を実装し、§5.1 および §5.2（AT-01, AT-04, AT-06）の全具体値・往復チェックと1ミリ秒の誤差もなく完全一致することを検証する。",
+      "design_refs": [
+        "§4 アルゴリズミック仕様・数式・状態遷移・計算量",
+        "§4.1 情報収集先（Source）の状態機械と指数バックオフ計算式（数式1）",
+        "§4.2 ドメイン単位のスライディングウィンドウ・レート制限（数式2）",
+        "§4.5 データ構造と最悪計算量（Complexity Trace）",
+        "§5 具体値による検算・往復チェック（Numeric Roundtrip & Traces）",
+        "§5.1 数式1（指数バックオフ・動的周期更新・状態遷移）の検算と往復チェック",
+        "§5.2 数式2（スライディングウィンドウ・レート制限）の検算と窓スライド往復チェック",
+        "§6 失敗モードと対応機構（1対1マッピング）",
+        "§8 テスト（受け入れテストシナリオ）"
+      ],
+      "depends_on": [
+        "T001",
+        "T002"
+      ],
+      "changes": [
+        {
+          "path": "src/rate-limiter.ts",
+          "kind": "add",
+          "note": "§4.2 / §4.5 Map<string, WindowState> による O(1) ホスト別2窓スライディングウィンドウ・レート制限器（式2a/式2b による retryAfterMs 算出と E_RATE_LIMITED 送出）"
+        },
+        {
+          "path": "src/source-state.ts",
+          "kind": "add",
+          "note": "§4.1 数式1に基づく取得成功時・失敗時（1〜4回目 BACKOFF、5回目 SUSPENDED / nextFetchAtMs=9007199254740991）・upsertSource 動的更新時（式1c）の状態遷移計算関数"
+        },
+        {
+          "path": "test/t003-rate-and-state.test.ts",
+          "kind": "add",
+          "note": "§5.1 全ケース（f'=1,4,5、式1c 動的更新、t=1700000059999/1700000060000 往復チェック、AT-06）および §5.2 全ケース（Case A: t=75000でretryAfterMs=15000→t=89999拒否/t=90000許可、Case B: t=150000でretryAfterMs=40000→t=189999拒否/t=190000許可、AT-04）の厳密検算テスト"
+        }
+      ],
+      "acceptance": [
+        "§5.1 の検算値通り、t0=1700000000000 で f'=1 のとき nextFetchAtMs=1700000060000 (BACKOFF)、f'=4 のとき Δ=480s (nextFetchAtMs=t_now+480000)、f'=5 のとき status='SUSPENDED' かつ nextFetchAtMs=9007199254740991 (Number.MAX_SAFE_INTEGER) となり、式1c の動的周期更新で t_last=1700000000000, t_now=1700000600000, P_new=1800s のとき nextFetchAtMs=1700001800000、t_now=1700002000000 のとき nextFetchAtMs=1700002000000 となること（AT-01, AT-06, FM-05）。",
+        "§5.2 Case A（式2a）の検算値通り、W=60000, L=6 で前窓 w=0 に4件実行後、t=75000 の1〜3回目が ALLOW (C_cur=3)、4回目が E_RATE_LIMITED かつ retryAfterMs === 15000 となり、t'=89999 で REJECT、t''=90000 で ALLOW (C_cur=4) となること（AT-04, FM-03）。",
+        "§5.2 Case B（式2b）の検算値通り、前窓 C_prev=0、t=150000 で6回 ALLOW 後の7回目が E_RATE_LIMITED かつ retryAfterMs === 40000 となり、次窓スライド後の t=189999 で REJECT、t=190000 で ALLOW となること（AT-04）。",
+        "タスク完了時点で T003 と直接依存 T001, T002 の全テストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T003 の3ファイルを削除するだけで T002 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts test/t002-ssrf-fetcher.test.ts test/t003-rate-and-state.test.ts",
+          "expect_exit_code": 0,
+          "note": "T003 と直接依存 T001, T002 の単体検証（数式1・数式2の全検算トレース AT-04, AT-06）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T004",
+      "title": "SHA-256 Fingerprint・Bigram Dice重複排除（数式3）と保持上限10,000件の4段階退避ポリシーの実装",
+      "intent": "【高リスク前倒し第3弾 / Round 1: 正規化・Fingerprint・Bigram Dice】§4.3 の normalizedTitle 正規化規則（Unicode NFKC正規化、ASCII小文字化、連続空白の除去/単一化、装飾記号除去）、SHA-256 Fingerprint 算出、eventId（'evt_' + fingerprint先頭24文字）生成、およびユニーク隣接2文字集合 G(A), G(B) による Bigram Sorensen-Dice 類似度計算（数式3）を src/dedup.ts に実装する。【Round 2: 4段階排他退避ポリシーとB-Tree索引クエリ】§4.4 の保持上限 maxEventsCapacity (10,000件) 到達時の4段階排他退避ポリシー（Step 1〜Step 4、Step 4の同値境界 newEvent.startAtMs === e_max.startAtMs の E_CAPACITY_EXCEEDED 拒否を含む）を SQLite トランザクション上に実装し、§5.3（AT-07）と AT-08 を検証する。",
+      "design_refs": [
+        "§3.1 コアTypeScript型定義と公開APIシグネチャ",
+        "§4.3 イベント重複排除とBigram Dice類似度（数式3）",
+        "§4.4 イベント保持上限（`maxEventsCapacity`）到達時の退避ポリシー分岐順序",
+        "§4.5 データ構造と最悪計算量（Complexity Trace）",
+        "§5.3 数式3（Bigram Dice類似度）の境界値検算",
+        "§6 失敗モードと対応機構（1対1マッピング）",
+        "§7 防御機構のトレードオフと正当ケースへの影響（Defense Tradeoffs）",
+        "§8 テスト（受け入れテストシナリオ）"
+      ],
+      "depends_on": [
+        "T001",
+        "T003"
+      ],
+      "changes": [
+        {
+          "path": "src/dedup.ts",
+          "kind": "add",
+          "note": "normalizeTitle（NFKC正規化・小文字化・空白除去・括弧/記号除去）、computeFingerprint（SHA256(region + '|' + String(startAtMs) + '|' + normalizedTitle) hex64）、deriveEventId（'evt_' + fingerprint.slice(0, 24)）、およびユニークBigram集合 G(A), G(B) の Sorensen-Dice 係数関数（|A|<2 または |B|<2 の境界含む）"
+        },
+        {
+          "path": "src/event-store.ts",
+          "kind": "add",
+          "note": "§4.4 の4段階排他分岐（Step 1: Fingerprint一致または同一(region,startAtMs)バケット内 Dice>=0.85 マージ更新、Step 2: N<maxEventsCapacity 挿入、Step 3: endAtMs<nowMs 最小 endAtMs 過去イベント1件FIFO退避挿入、Step 4: 全件未来時の最大 startAtMs 比較 startAtMs < e_max.startAtMs 置換または startAtMs >= e_max.startAtMs の E_CAPACITY_EXCEEDED 拒否）および §4.5 インデックスを用いた queryEvents 実装"
+        },
+        {
+          "path": "test/t004-dedup-eviction.test.ts",
+          "kind": "add",
+          "note": "normalizedTitle・eventId(^evt_[a-f0-9]{24}$) 検証、§5.3 / AT-07（Dice=24/25=0.960 マージ vs Dice=12/24=0.500 新規登録、§7-6 の Dice=30/34≈0.882 マージ、1文字タイトル境界）および §4.4 / AT-08（10,000件到達時の Step 1〜Step 4 全分岐・同値境界 startAtMs===e_max.startAtMs 拒否検証）テスト"
+        }
+      ],
+      "acceptance": [
+        "normalizeTitle が NFKC 正規化・小文字化・空白/記号正規化を行い、computeFingerprint が SHA256(region + '|' + String(startAtMs) + '|' + normalizedTitle) の64文字16進文字列を返し、deriveEventId が ^evt_[a-f0-9]{24}$ に一致する決定論的IDを返し、§5.3 / AT-07 の検算値通り '千代田区納涼まつり2026' と '千代田区納涼まつり2026年' の Dice 係数が 24/25 = 0.960 (>= 0.85) でマージ更新（dedupMergedCount=1）、'千代田区音楽フェス2026' との Dice 係数が 12/24 = 0.500 (< 0.85) で新規追加（insertedCount=1）となること（FM-06, §7-6）。",
+        "§4.4 / AT-08 の4段階排他分岐通り、DB 10,000件到達時（nowMs=1700000000000）に：(Step 1) 重複イベント投入時は退避なしで UPDATE されること、(Step 3 / Case A) endAtMs=1699900000000 の過去イベントが存在する場合は最小 endAtMs の1件を退避（evictedCount=1）して INSERT されること、(Step 4 / Case B-1) 全件未来イベント（最遠 e_max.startAtMs=1709000000000）で新規 startAtMs=1705000000000 (< 1709000000000) 投入時は e_max を退避（evictedCount=1）して INSERT されること、(Step 4 同値境界・超過境界 / Case B-2) 新規 startAtMs=1709000000000（newEvent.startAtMs === e_max.startAtMs の同値境界）または startAtMs=1709500000000 (> 1709000000000) または新規過去イベント（endAtMs < nowMs）投入時は E_CAPACITY_EXCEEDED で拒否され evictedCount === 0 かつ DB 総数が 10,000 件を維持すること（FM-07, §7-7）。",
+        "タスク完了時点で T004 と直接依存 T001, T003 のテストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T004 の3ファイルと ./data/recs.sqlite* を削除するだけで T003 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts test/t003-rate-and-state.test.ts test/t004-dedup-eviction.test.ts",
+          "expect_exit_code": 0,
+          "note": "T004 と直接依存 T001, T003 の単体検証（Bigram Dice AT-07・保持上限10,000件4段階退避 AT-08）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T005",
+      "title": "厳格日時パーサ・4形式イベント抽出器（HTML/RSS/ICS/JSON）およびRFC 5545 ICS生成器の実装",
+      "intent": "【配置理由: T002〜T004 の外部I/O・状態機械・SQLite索引の確定後に、副作用のない純粋インメモリ文字列変換であるパーサとシリアライザを実装することでスキーマ変更に伴う手戻りを防ぐ】【Round 1: 厳格日時パーサと4形式抽出器】§3.1 の4形式（html, rss, ics, json）抽出器と §6 FM-08 / §7-8 の厳格日時パーサ（defaultTimezone='Asia/Tokyo' 基準、曖昧日時や startAtMs > endAtMs の逆転データの E_PARSE_FAILED 破棄）を src/parsers.ts に実装する。【Round 2: RFC 5545 ICS 生成器と単体検証】§3.2 (5) / AT-09 の RFC 5545 準拠 iCalendar (.ics) シリアライザを src/ics-serializer.ts に実装し、具体フィクスチャ入力に対する抽出結果の完全一致を検証する。",
+      "design_refs": [
+        "§3.1 コアTypeScript型定義と公開APIシグネチャ",
+        "(5) `calendar_query`",
+        "§6 失敗モードと対応機構（1対1マッピング）",
+        "§7 防御機構のトレードオフと正当ケースへの影響（Defense Tradeoffs）",
+        "§8 テスト（受け入れテストシナリオ）"
+      ],
+      "depends_on": [
+        "T001",
+        "T004"
+      ],
+      "changes": [
+        {
+          "path": "src/parsers.ts",
+          "kind": "add",
+          "note": "ISO 8601 / RFC 2822 / iCalendar DTSTART・DTEND / 日本語日付（YYYY年MM月DD日 HH:mm）のタイムゾーン考慮厳格日時パーサ（startAtMs <= endAtMs 検証・E_PARSE_FAILED 送出）および html (ExtractionRule セレクタ対応), rss (RSS 2.0/Atom), ics (VEVENT), json 抽出器"
+        },
+        {
+          "path": "src/ics-serializer.ts",
+          "kind": "add",
+          "note": "CalendarEvent 配列から CRLF 改行の RFC 5545 VCALENDAR / VEVENT（UID:evt_..., DTSTART, DTEND, SUMMARY, LOCATION, DESCRIPTION, URL）を生成するシリアライザ"
+        },
+        {
+          "path": "test/t005-parsers-ics.test.ts",
+          "kind": "add",
+          "note": "html/rss/ics/json 4形式の具体フィクスチャ完全一致検証、FM-08/AT-09（逆転日時 startAtMs=1700107200000 > endAtMs=1700100000000 や曖昧日時 '来月中旬頃' の E_PARSE_FAILED 破棄）、および RFC 5545 出力検証テスト"
+        }
+      ],
+      "acceptance": [
+        "HTMLおよびRSSの固定フィクスチャ入力に対し抽出結果が具体値と完全一致すること：(1) html（ExtractionRule: itemSelector='.event-item', titleSelector='.title', startAtSelector='.start', endAtSelector='.end', locationSelector='.loc', urlSelector='a', timezone='Asia/Tokyo'、日時 '2023年11月16日 10:00'〜'2023年11月16日 12:00'）→ title==='千代田区防災訓練', startAtMs===1700096400000, endAtMs===1700103600000, location==='日比谷公園', canonicalUrl==='https://example.jp/events/1'；(2) rss（pubDate 'Thu, 16 Nov 2023 01:00:00 GMT'）→ title==='神田古本まつり', startAtMs===1700096400000, endAtMs===1700096400000, canonicalUrl==='https://example.jp/rss/2', description==='古書連即売会'。",
+        "ICSおよびJSONの固定フィクスチャ入力に対し抽出結果が具体値と完全一致すること：(3) ics（DTSTART:20231116T010000Z, DTEND:20231116T030000Z）→ title==='皇居外苑清掃', startAtMs===1700096400000, endAtMs===1700103600000, location==='皇居外苑', canonicalUrl==='https://example.jp/ics/3'；(4) json（startAt:'2023-11-16T10:00:00+09:00', endAt:'2023-11-16T12:00:00+09:00'）→ title==='秋葉原メイカーズ展示', startAtMs===1700096400000, endAtMs===1700103600000, location==='秋葉原UDX', canonicalUrl==='https://example.jp/json/4'。",
+        "FM-08 / §7-8 / AT-09 の規定通り、解釈不能な曖昧日時表記（'来月中旬頃'）や startAtMs > endAtMs の逆転イベント（startAtMs=1700107200000, endAtMs=1700100000000）を E_PARSE_FAILED で破棄し、正常イベント（startAtMs=1700100000000, endAtMs=1700107200000）と混在時は正常イベント1件のみを抽出し、有効イベントが0件または構文破損時は E_PARSE_FAILED を投げること。",
+        "AT-09 の規定通り、ICSシリアライザが CRLF (\\r\\n) 区切りで 'BEGIN:VCALENDAR\\r\\n', 'VERSION:2.0\\r\\n', 'BEGIN:VEVENT\\r\\n', 'UID:evt_', 'DTSTART:20231116T020000Z\\r\\n', 'DTEND:20231116T040000Z\\r\\n', 'SUMMARY:', 'END:VEVENT\\r\\n', 'END:VCALENDAR' を含む RFC 5545 準拠テキストを生成すること。",
+        "タスク完了時点で T005 と直接依存 T001, T004 のテストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T005 の3ファイルを削除するだけで T004 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts test/t004-dedup-eviction.test.ts test/t005-parsers-ics.test.ts",
+          "expect_exit_code": 0,
+          "note": "T005 と直接依存 T001, T004 の単体検証（4形式具体フィクスチャ抽出・FM-08逆転日時破棄・RFC 5545 ICS生成 AT-09）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T006",
+      "title": "RecsEngine コア統合実装（Source動的CRUD・収集オーケストレーション・クエリ）",
+      "intent": "【Round 1: RecsEngine 公開メソッド統合】T001〜T005 の全モジュールを統合し、設計書 §3.1 の RecsEngine インタフェースで定義された公開メソッド7種のみ（upsertSource, removeSource, listSources, collectDueSources, collectSourceById, queryEvents, startGuiServer；スコープ外の公開 start/stop メソッドは追加しない）を src/engine.ts に実装する。【Round 2: AT-01/AT-06/AT-09 コア統合テスト】maxSources=200 上限（E_SOURCE_LIMIT_REACHED）、未存在ID（E_SOURCE_NOT_FOUND）、force=true による SUSPENDED 復帰（AT-06）、カスケード削除（AT-01）を検証する。",
+      "design_refs": [
+        "§1 課題背景と目的",
+        "§3.1 コアTypeScript型定義と公開APIシグネチャ",
+        "§3.2 JSON Schema（CLI・専用GUI HTTP API共通バリデーション）",
+        "§4.1 情報収集先（Source）の状態機械と指数バックオフ計算式（数式1）",
+        "§4.5 データ構造と最悪計算量（Complexity Trace）",
+        "§8 テスト（受け入れテストシナリオ）"
+      ],
+      "depends_on": [
+        "T002",
+        "T003",
+        "T004",
+        "T005"
+      ],
+      "changes": [
+        {
+          "path": "src/engine.ts",
+          "kind": "add",
+          "note": "§3.1 の7公開メソッド（upsertSource, removeSource, listSources, collectDueSources, collectSourceById, queryEvents, startGuiServer）のみを持つ RecsEngine 実装クラス"
+        },
+        {
+          "path": "src/index.ts",
+          "kind": "add",
+          "note": "公開型・定数・createRecsEngine ファクトリのエクスポート"
+        },
+        {
+          "path": "test/t006-engine.test.ts",
+          "kind": "add",
+          "note": "RecsEngine 統合テスト（AT-01 の動的登録・周期更新・カスケード削除、maxSources=200 上限 E_SOURCE_LIMIT_REACHED、未存在 sourceId の E_SOURCE_NOT_FOUND、AT-06 の5回失敗 SUSPENDED 隔離と force:true 復帰、FM-09 防衛限界の5回 E_PARSE_FAILED→SUSPENDED 遷移、AT-09 の queryEvents exportFormat:'ics'）"
+        }
+      ],
+      "acceptance": [
+        "RecsEngine インスタンスの公開メソッドが §3.1 の7メソッド（upsertSource, removeSource, listSources, collectDueSources, collectSourceById, queryEvents, startGuiServer）と完全一致し、AT-01 のシナリオ通り t=1700000000000 で pollIntervalSec:3600 の Source を登録してイベント1件を収集後、t=1700000600000 に pollIntervalSec:1800 で upsertSource を呼ぶと nextFetchAtMs === 1700001800000 となり、listSources 後に removeSource を呼ぶと { deleted: true, removedEvents: 1 } が返り Source・Event とも 0 件になること。",
+        "新規追加時に登録済み Source 数が maxSources (200) に達している場合は E_SOURCE_LIMIT_REACHED を投げ、存在しない sourceId に対する更新・削除・個別収集は E_SOURCE_NOT_FOUND を投げること。",
+        "AT-06 のシナリオ通り、連続5回失敗した Source が status === 'SUSPENDED' かつ nextFetchAtMs === 9007199254740991 となって collectDueSources の自動巡回対象から除外（0件抽出）され、collectSourceById(id, nowMs, true) の force 収集成功時に status === 'ACTIVE', consecutiveFailures === 0 に復帰すること。",
+        "タスク完了時点で T006 と直接依存 T002〜T005 のテストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T006 の3ファイルと ./data/recs.sqlite* を削除するだけで T005 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t002-ssrf-fetcher.test.ts test/t003-rate-and-state.test.ts test/t004-dedup-eviction.test.ts test/t005-parsers-ics.test.ts test/t006-engine.test.ts",
+          "expect_exit_code": 0,
+          "note": "T006 と直接依存 T002〜T005 の統合検証（RecsEngine 全公開メソッドと AT-01/AT-06/AT-09）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    },
+    {
+      "id": "T007",
+      "title": "CLIインタフェース（recs コマンド6系統と終了コード exit 0, 2〜10）の実装",
+      "intent": "設計書 §3.2 および §3.3 のインタフェースマッピングに従い、RecsEngine 上の CLI サブコマンド6系統（recs source upsert --json / source delete --id / source list [--region] / collect [--id] [--force] / calendar query --from <ms> --to <ms> [--region <r>] [--keyword <k>] [--limit <n>] [--format json|ics] / gui [--host] [--port]）および RecsErrorCode から CLI 終了コード（正常 0、エラー 2〜10）への1対1マッピングを1ラウンドで実装・検証する。",
+      "design_refs": [
+        "§3.2 JSON Schema（CLI・専用GUI HTTP API共通バリデーション）",
+        "§3.3 2系統のインタフェースマッピング（CLI / 専用GUI）",
+        "(1) `source_upsert`",
+        "(2) `source_delete`",
+        "(3) `source_list`",
+        "(4) `source_collect`",
+        "(5) `calendar_query`"
+      ],
+      "depends_on": [
+        "T006"
+      ],
+      "changes": [
+        {
+          "path": "src/cli.ts",
+          "kind": "add",
+          "note": "recs CLI エントリポイント（--from→fromMs, --to→toMs, --format→exportFormat 等の引数マッピング、source upsert/delete/list, collect, calendar query, gui サブコマンド）と RecsErrorCode→exit code (2〜10) 変換"
+        },
+        {
+          "path": "test/t007-cli.test.ts",
+          "kind": "add",
+          "note": "CLI全サブコマンドのJSON入出力検証および全10種エラーコードに対する終了コード（exit 2: E_INVALID_INPUT/E_INVALID_URL, exit 3: E_SSRF_BLOCKED, exit 4: E_SOURCE_LIMIT_REACHED, exit 5: E_SOURCE_NOT_FOUND, exit 6: E_RATE_LIMITED, exit 7: E_FETCH_TIMEOUT, exit 8: E_RESPONSE_TOO_LARGE, exit 9: E_PARSE_FAILED, exit 10: E_CAPACITY_EXCEEDED）検証テスト"
+        }
+      ],
+      "acceptance": [
+        "§3.3 の全CLIコマンド（recs source upsert --json '<payload>', recs source delete --id <sourceId>, recs source list [--region <region>], recs collect [--id <sourceId>] [--force], recs calendar query --from <ms> --to <ms> [--region <r>] [--keyword <k>] [--limit <n>] [--format json|ics]）が CLI フラグ（--from→fromMs, --to→toMs, --format→exportFormat）を §3.2 のスキーマへ正しく変換して RecsEngine を呼び出し、出力スキーマ準拠JSONを標準出力へ返して exit code 0 で終了すること。",
+        "§3.2 のエラー条件通り、各 RecsErrorCode 発生時に CLI 終了コードが E_INVALID_INPUT / E_INVALID_URL → 2、E_SSRF_BLOCKED → 3、E_SOURCE_LIMIT_REACHED → 4、E_SOURCE_NOT_FOUND → 5、E_RATE_LIMITED → 6、E_FETCH_TIMEOUT → 7、E_RESPONSE_TOO_LARGE → 8、E_PARSE_FAILED → 9、E_CAPACITY_EXCEEDED → 10 に1対1でマッピングされること。",
+        "タスク完了時点で T007 と直接依存 T006 のテストが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は T007 の2ファイルと ./data/recs.sqlite* を削除するだけで T006 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t006-engine.test.ts test/t007-cli.test.ts",
+          "expect_exit_code": 0,
+          "note": "T007 と直接依存 T006 の検証（CLI 全サブコマンドと終了コード exit 0, 2〜10）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "残留 .sqlite-wal / .sqlite-shm ファイル0件の機械検証"
+        }
+      ],
+      "estimate_rounds": 1
+    },
+    {
+      "id": "T008",
+      "title": "専用Web GUI内蔵HTTPサーバ（127.0.0.1:18420）・全受け入れテスト（AT-01〜AT-09）・スコープ外境界確認の統合",
+      "intent": "【Round 1: 専用Web GUI HTTPサーバ実装と RecsEngine 接続】設計書 §3.1 startGuiServer および §3.3 の専用GUI HTTP API（POST /api/sources, DELETE /api/sources/:sourceId, GET /api/sources?region=<r>, POST /api/collect, GET /api/events?region=<r>&fromMs=<n>&toMs=<n>&keyword=<k>&limit=<n>&exportFormat=json|ics（from/to/format クエリ別名も受理して数値・列挙型へ変換）、GET / カレンダー表示・収集先動的編集Web UI配信）を src/gui-server.ts に実装し、startGuiServer の返却オブジェクト { url, close } 内で schedulerTickMs=60000 の定期収集タイマーを起動・停止するよう src/engine.ts に接続する。【Round 2: CLI/GUI並行アクセス・AT-01〜AT-09 E2E・§9 スコープ外検証】既定バインド 127.0.0.1:18420（§7-9）、HTTPステータスコード（400/403/404/409/422/429/502/504/507）、CLI/GUI の SQLite WAL 同時アクセス即時反映、§8 AT-01〜AT-09 全シナリオ、および §9（MCP未実装等のスコープ外境界）を統合検証する。",
+      "design_refs": [
+        "§1 課題背景と目的",
+        "§3.1 コアTypeScript型定義と公開APIシグネチャ",
+        "§3.3 2系統のインタフェースマッピング（CLI / 専用GUI）",
+        "§7 防御機構のトレードオフと正当ケースへの影響（Defense Tradeoffs）",
+        "§8 テスト（受け入れテストシナリオ）",
+        "§9 範囲外事項（Out of Scope）"
+      ],
+      "depends_on": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007"
+      ],
+      "changes": [
+        {
+          "path": "src/gui-server.ts",
+          "kind": "add",
+          "note": "node:http による専用Web GUIサーバ実装（既定 127.0.0.1:18420 バインド、REST API 5エンドポイント、GET /api/events クエリ文字列の数値/型変換と §3.2 バリデーション、RecsErrorCode→HTTPステータス 400/403/404/409/422/429/502/504/507 変換、GET / カレンダー・Source動的編集HTML UI配信、schedulerTickMs=60000 定期タイマーの起動と close() 時の clearInterval）"
+        },
+        {
+          "path": "src/engine.ts",
+          "kind": "modify",
+          "note": "RecsEngine.startGuiServer メソッドを gui-server.ts の実装へ接続し、close() 呼び出し時に HTTP サーバと定期スケジューラタイマーを確実に解放する"
+        },
+        {
+          "path": "test/t008-gui-and-acceptance.test.ts",
+          "kind": "add",
+          "note": "専用Web GUI 全エンドポイント・HTTPステータスコード検証、CLI/GUI 並行アクセス時の即時反映検証、§8 AT-01〜AT-09 全シナリオE2E検証、および §9 Out of Scope（MCPサーバ機能未実装・公開APIが §3.1 のみであること）の境界確認テスト"
+        }
+      ],
+      "acceptance": [
+        "startGuiServer() が既定で 127.0.0.1:18420（§7-9 ループバック限定）にバインドして { url: 'http://127.0.0.1:18420', close }（ポート指定時は指定ポート）を返し、GET / でカレンダー表示・収集先動的編集Web UI（text/html, HTTP 200）を配信し、POST /api/sources, DELETE /api/sources/:sourceId, GET /api/sources?region=<r>, POST /api/collect, GET /api/events?region=<r>&fromMs=<n>&toMs=<n>&keyword=<k>&limit=<n>&exportFormat=json|ics が §3.2 の出力スキーマとエラーHTTPステータス（E_INVALID_INPUT/E_INVALID_URL:400, E_SSRF_BLOCKED:403, E_SOURCE_NOT_FOUND:404, E_SOURCE_LIMIT_REACHED:409, E_PARSE_FAILED:422, E_RATE_LIMITED:429, E_RESPONSE_TOO_LARGE:502, E_FETCH_TIMEOUT:504, E_CAPACITY_EXCEEDED:507）を正確に返すこと。",
+        "専用GUI稼働中に CLI（または別コネクション）から同じ SQLite WAL DB に対して Source の追加・更新・削除を行った際、再起動なしで即座に GET /api/sources および次回 collectDueSources Tick に反映されること（§1）。",
+        "§8 の全受け入れテストシナリオ AT-01〜AT-09 がすべて通過し、かつ §9（Out of Scope）の通り MCP サーバ機能（stdio JSON-RPC 2.0 ツール等）やヘッドレスブラウザ依存が package.json および src/ 配下に一切存在しないことがアサーションで検証されること。",
+        "タスク完了時点で T001〜T008 の全テストスイートが exit code 0 で通過し残留 WAL/SHM ファイルが0件であること。中断時は src/gui-server.ts, test/t008-gui-and-acceptance.test.ts の削除、src/engine.ts の git checkout、および ./data/recs.sqlite* の削除のみで T007 の green 状態へロールバックできること。"
+      ],
+      "verify": [
+        {
+          "command": "node --test test/t001-foundation.test.ts test/t002-ssrf-fetcher.test.ts test/t003-rate-and-state.test.ts test/t004-dedup-eviction.test.ts test/t005-parsers-ics.test.ts test/t006-engine.test.ts test/t007-cli.test.ts test/t008-gui-and-acceptance.test.ts",
+          "expect_exit_code": 0,
+          "note": "T008 と全直接依存 T001〜T007 の全テストスイート一括検証（AT-01〜AT-09・CLI/GUI並行アクセス・§9スコープ外境界確認）"
+        },
+        {
+          "command": "node -e \"const fs=require('node:fs'); const left=fs.readdirSync('.',{recursive:true}).filter(f=>String(f).endsWith('.sqlite-wal')||String(f).endsWith('.sqlite-shm')); if(left.length) process.exit(1);\"",
+          "expect_exit_code": 0,
+          "note": "全テスト完了後に未クローズの .sqlite-wal / .sqlite-shm ファイルがワークスペースに残留していないことの機械検証"
+        }
+      ],
+      "estimate_rounds": 2
+    }
+  ]
+}
