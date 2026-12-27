@@ -27,7 +27,8 @@ function set(db: DatabaseSync, id: string, state: SourceState, failures: number,
  * - blocked_robots / login_or_captcha: immediate quarantine.
  * - failed / rate_limited / schema_drift: consecutive_failures+1; >= quarantine_after -> quarantined,
  *   >= degraded_after (or schema_drift) -> degraded.
- * - ok / not_modified / partial: consecutive_failures=0; degraded -> active, unless zero_item_streak >= 3 (stays degraded).
+ * - ok / not_modified / partial: consecutive_failures=0; degraded -> active, unless zero_item_streak >= 3 (stays degraded);
+ *   last_success_at = nowIso (when given).
  * - quarantined / disabled never change here (no auto recovery).
  * itemsFound (optional): when given on a successful outcome, zero_item_streak is updated here
  * (0 items -> +1, else reset). Do not pass it if the pipeline already recorded the count.
@@ -54,6 +55,9 @@ export function applyRunOutcome(
     state = zero >= ZERO_STREAK_DEGRADE ? 'degraded' : 'active';
   }
   set(db, sourceId, state, failures, zero, opts.nowIso);
+  if (opts.nowIso !== undefined && (outcome === 'ok' || outcome === 'not_modified' || outcome === 'partial')) {
+    db.prepare('UPDATE source SET last_success_at = ? WHERE id = ?').run(opts.nowIso, sourceId);
+  }
   return { state, consecutive_failures: failures, zero_item_streak: zero };
 }
 

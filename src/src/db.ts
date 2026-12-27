@@ -89,6 +89,10 @@ export function openDb(path: string, busyTimeoutMs: number = defaultConfig().bus
   ] as const) {
     if (!cols.has(name)) db.exec(`ALTER TABLE source_candidate ADD COLUMN ${name} ${type}`);
   }
+  // last_success_at was never written up to 0.1.0: fill it once from the run history
+  db.exec(`UPDATE source SET last_success_at = (SELECT MAX(finished_at) FROM run
+    WHERE run.source_id = source.id AND outcome IN ('ok','not_modified','partial'))
+    WHERE last_success_at IS NULL`);
   const uv = db.prepare('PRAGMA user_version').get() as Record<string, unknown>;
   if (Number(uv['user_version']) === 0) db.exec('PRAGMA user_version=1');
   return db;

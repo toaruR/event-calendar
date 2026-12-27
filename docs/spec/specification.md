@@ -152,6 +152,8 @@ flowchart LR
 
 - ソースの状態は `active` / `degraded` / `quarantined` / `disabled` のいずれか。
 - `blocked_robots` と `login_or_captcha` は即座に `quarantined` にする。
+- `ok` / `not_modified` / `partial` で終わった実行は、ソースの `last_success_at` をその時刻にする。`GET /health` はこの値を返す。
+  - 0.1.0 までは記録していなかったため、`openDb` が空の値を `run` 履歴の最新成功時刻で埋める。
 - `failed` / `rate_limited` / `schema_drift` は連続失敗数を 1 増やす。
 - 連続失敗数が `degraded_after`(3)以上で `degraded`、`quarantine_after`(10)以上で `quarantined` になる。
 - `schema_drift` は 1 回で `degraded` になる。
